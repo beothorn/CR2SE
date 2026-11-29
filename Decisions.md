@@ -30,6 +30,7 @@ identifiers, cryptographic byte layouts, and existing deterministic vectors.
 | Align Discovery keys, record times and candidate groups | The identity key is the raw ID, records need issuedAt < expiresAt, and a candidate's tied address records are returned together within indexerLimit, so a referral cannot hide equivocation ([#17](https://github.com/beothorn/CR2SE/issues/17), [#18](https://github.com/beothorn/CR2SE/issues/18), [#19](https://github.com/beothorn/CR2SE/issues/19)). |
 | Report a lost Discovery placement distinctly | `discovery_record_unavailable` lets a retention check fail on lost bytes without confusing that with a refused, already consumed allowance, so indexers stay accountable for paid retention ([#20](https://github.com/beothorn/CR2SE/issues/20)). |
 | Locate shares before paying and keep catalog pages current | File Sharing pseudocode looks the share up before any reservation, requires the 70-byte manifest bound, and returns only current positive host-signed catalog records with `more` ([#22](https://github.com/beothorn/CR2SE/issues/22), [#23](https://github.com/beothorn/CR2SE/issues/23)). |
+| Give shareUnavailable a wire code | `share_unavailable` lets a downloader learn that one host lacks a share without confusing it with a concealed refusal; a host may still conceal with `not_available`, which asserts nothing ([#21](https://github.com/beothorn/CR2SE/issues/21)). |
 
 This is a draft revision, not a claim of compatibility with an already deployed
 version 1 implementation. The new peer binding and completed local API need

@@ -39,8 +39,10 @@ TEST FS-04 host import and availability
   ASSERT share advertised only after complete validation/availability
   ACT import missing/corrupt piece or hash mismatch
   ASSERT cannot advertise as a complete hosted share
-  ACT invoke manifest on non-hosted share
-  ASSERT pre-acceptance unavailable failure with no charge
+  ACT invoke manifest and download on non-hosted share
+  ASSERT pre-acceptance failure share_unavailable with no charge
+  ASSERT requester treats only share_unavailable as absence; not_available or any
+         other refusal leaves the host's possession unknown
 
 TEST FS-05 manifest operation and quote
   ACT manifest(V.shareId,maximumManifestBytes70)

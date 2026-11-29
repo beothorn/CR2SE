@@ -35,5 +35,7 @@ filesystem authority.
   and whole-file hashes using local content and crypto substitutes.
 - Exercise manifest/download/catalog with the Discovery runtime absent; catalog
   bytes still validate against the shared share-record format.
+- Ask for a share the host does not hold: uncharged `share_unavailable` before
+  acceptance; a concealed `not_available` refusal asserts nothing about possession.
 - Corrupt one piece or use a traversal path: verification/extraction fails.
   A partial response never becomes a successful paid result.

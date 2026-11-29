@@ -448,8 +448,13 @@ service failure.
 
 Before accepting either retrieval operation, the provider looks up the exact 32-byte
 share ID. If it does not currently host the complete share, it returns a
-`shareUnavailable` rejection. This is a pre-acceptance rejection, reveals no
-manifest, and is not charged.
+`shareUnavailable` rejection: the Peer Protocol failure code `share_unavailable`.
+This is a pre-acceptance rejection, reveals no manifest, and is not charged.
+
+A provider whose privacy policy forbids revealing whether it hosts a share may
+instead use its ordinary concealed refusal, `not_available`. That refusal never
+asserts that the share is absent, so only `share_unavailable` lets a requester
+conclude that this provider does not have it.
 
 A requester may use that rejection as the answer to “does this peer have the
 file?” No paid probe operation is defined. Providers should rate-limit such
@@ -1109,9 +1114,9 @@ A downloader that receives complete but hash-invalid bytes records a failed
 check and may reduce trust. CR2SE has no global adjudicator and does not
 automatically reverse credits after a result or verification dispute.
 
-Error details should distinguish `shareUnavailable`, invalid input, price
-disagreement, and general refusal when doing so does not violate local privacy
-policy. Error text is untrusted and is not part of a share's identity.
+Error details should distinguish `shareUnavailable` (`share_unavailable`),
+invalid input, price disagreement, and general refusal when doing so does not
+violate local privacy policy. Error text is untrusted and is not part of a share's identity.
 
 ---
 

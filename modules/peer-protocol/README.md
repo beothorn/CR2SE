@@ -277,6 +277,7 @@ and service-specific retry guards apply.
 | `conflict` | Stale expiration or conflicting replay ID. |
 | `internal_error` | Provider failed without successful output. |
 | `storage_byte_unavailable` | An authorized paid Storage byte check found the requested byte unavailable after validating the active lease and the original offset. See [Storage check](../storage/README.md#10-storage-check). |
+| `share_unavailable` | A Public File Sharing `manifest` or `download` names a share ID the provider does not currently host completely; uncharged and sent before acceptance. See [File Sharing hosting](../file-sharing/README.md#8-hosting-and-availability). |
 | `discovery_record_unavailable` | An authorized included Discovery retention check found the retained record bytes unavailable after validating the active placement, its record ID and its unconsumed allowance; the allowance is consumed. See [Discovery check](../discovery/README.md#23-verification-check). |
 
 Unknown failure codes are generic service failures; do not retry automatically.
