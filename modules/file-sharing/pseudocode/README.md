@@ -79,7 +79,7 @@ function hostShare(manifestBytes, fileSource, terms):
 function manifestOperation(requester, offering, input):
     require input.operation == "manifest"
     require length(input.shareId) == 32
-    require input.maximumManifestBytes <= offering.maximumManifestBytes
+    require 70 <= input.maximumManifestBytes <= offering.maximumManifestBytes
     snapshot = shareStore.open(input.shareId) or fail shareUnavailable
     require SHA256(snapshot.manifest) == input.shareId
     require length(snapshot.manifest) <= input.maximumManifestBytes
@@ -95,10 +95,13 @@ releases the reservation and is not charged.
 ## 4. Piece download
 
 ```text
-function downloadOperation(requester, offering, verifiedManifest, input):
+function downloadOperation(requester, offering, input):
     require input.operation == "download"
-    require input.shareId == SHA256(canonicalBytes(verifiedManifest))
-    file = verifiedManifest.files[input.fileIndex] or fail InvalidRange
+    require length(input.shareId) == 32
+    // Locate the share before acceptance; its stored manifest is the validated one.
+    snapshot = shareStore.open(input.shareId) or fail shareUnavailable
+    manifest = snapshot.validatedManifest
+    file = manifest.files[input.fileIndex] or fail InvalidRange
     require input.pieceCount > 0
     range = checkedConsecutivePieceRange(
         file, input.firstPiece, input.pieceCount)
@@ -106,7 +109,6 @@ function downloadOperation(requester, offering, verifiedManifest, input):
     require 1 <= D <= offering.maximumDownloadBytes
     price = downloadPrice(D, offering)
     agreeAndReserve(requester, offering.creditIssuer, price)
-    snapshot = shareStore.open(input.shareId) or fail shareUnavailable
     bytes = snapshot.readExactFileRange(input.fileIndex, range)
     require length(bytes) == D
     returnAndCommitExactly({operation:"download", shareId:input.shareId,
@@ -130,18 +132,22 @@ follow unsafe links.
 ```text
 function catalogOperation(requester, offering, afterShareId, limit, now):
     require 1 <= limit <= offering.maximumCatalogResults
-    records = catalog.positiveShareRecordsOrderedByShareId(
-        exclusiveAfter = afterShareId, limit = limit)
+    page = catalog.positiveShareRecordsOrderedByShareId(
+        exclusiveAfter = afterShareId, limit = limit + 1)
+    records = first limit entries of page
+    more = length(page) > limit
     for record in records:
         Discovery.validateShareRecord(record)
-        require record.providerId == localIdentityId
+        require record.hostId == localIdentityId
+        require record.available
         require record.issuedAt <= now + maximumCatalogClockSkewSeconds
+        require record.expiresAt > now
         require record.expiresAt - record.issuedAt
                 <= maximumCatalogRecordLifetimeSeconds
         require shareStore currently hosts record.shareId
     agreeAndReserve(..., offering.catalogPrice)
     returnAndCommitExactly({operation:"catalog", catalogAt:now,
-                            shareRecords:records,
+                            shareRecords:records, more:more,
                             price:offering.catalogPrice})
 ```
 
