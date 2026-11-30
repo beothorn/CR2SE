@@ -11,6 +11,7 @@ Outputs carry matching `operation`, exact `price:uint64` and these fields:
 |---|---|---|
 | `manifest` | `shareId:bytes[32]`, `manifest:bytes` | Exact quoted length; canonical format, SHA-256 equals requested share ID. |
 | `download` | `shareId`, `fileIndex`, `firstPiece`, `pieceCount`, `data` | Exact requested metadata and quoted byte count; concatenated pieces in order, no added separators. |
+| `download` (version 2) | As above plus `proof:bytes` | Range proof of 0 to 64 concatenated 32-byte tree hashes for exactly the returned pieces; proof bytes are not priced. A missing or invalid proof is a service failure or a failed check. |
 | `catalog` | `catalogAt:uint64`, `shareRecords:array<bytes>`, `more:bool` | Current positive signed records from authenticated host, ordered by share ID, respecting exclusive cursor, time limits and result count. Empty catalog is a paid success. |
 | Local publication | Share ID and validated availability/manifest reference | Only complete hosted shares become available; no paid lease or promise of permanent retention is created. |
 | Local check/download progress | Pass/fail/inconclusive and verified piece/file state | Piece hashes must match before marking pieces valid; whole-file hash must match before reporting a complete file. |
@@ -37,5 +38,7 @@ filesystem authority.
   bytes still validate against the shared share-record format.
 - Ask for a share the host does not hold: uncharged `share_unavailable` before
   acceptance; a concealed `not_available` refusal asserts nothing about possession.
+- Reproduce the version 2 tree roots, range proofs and manifest vectors, and
+  verify a range fetched from two hosts against one piece root.
 - Corrupt one piece or use a traversal path: verification/extraction fails.
   A partial response never becomes a successful paid result.

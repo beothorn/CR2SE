@@ -22,6 +22,7 @@ and indices uint32; byte limits uint64.
 | `download` / Services | `shareId`, `fileIndex`, `firstPiece`, `pieceCount`; positive count, subtraction-safe range within validated manifest and bytes within download limit. Assessment quotes `downloadBytes`. |
 | `catalog` / Services | Optional `afterShareId`, `limit`; exclusive unsigned-byte cursor and positive current catalog limit. |
 | Local check / requester | Original request and accepted terms; manifest and requested ID, or verified manifest plus range/data, or provider ID plus catalog/cursor/time limits. |
+| Version 2 offering / Services | Same operations and fields; manifest bound at least 102. Only version 2 manifests are hosted under it, and a share of the other version is `share_unavailable`. |
 | Optional host lookup / requester application | Known share ID, candidate contacts and explicit Discovery budget. A known provider can be contacted directly without lookup. |
 
 Catalog signing uses this host identity and canonical current positive Discovery
@@ -33,3 +34,9 @@ Manifest and download requests pin a consistent immutable share. Host storage
 layout, deduplication and upstream retrieval are private; the host must be able
 to provide the complete advertised share. A downloader validates the manifest
 before selecting piece ranges, then retains independently verified pieces.
+
+Version 2 ([section 23](../README.md#23-version-2-service-hash-tree-manifests))
+manifests hold one piece root per file, so the host must retain or rebuild the
+piece tree to answer range proofs. A downloader holding only a share ID asks a
+host's version 2 offering first and its version 1 offering after an uncharged
+`share_unavailable`.

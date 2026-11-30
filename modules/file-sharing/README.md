@@ -2,7 +2,7 @@
 
 ## TLDR
 
-Public File Sharing describes files as pieces with hashes and lets people download pieces from one or more hosts. Receivers check the pieces and finished file; shares are public.
+Public File Sharing describes files as pieces with hashes and lets people download pieces from one or more hosts. Receivers check the pieces and finished file; shares are public. Version 2 ([section 23](#23-version-2-service-hash-tree-manifests)) keeps the manifest small with one hash-tree root per file, so share size does not depend on piece size.
 
 ## Module boundary
 
@@ -90,6 +90,10 @@ catalog
 The `manifest` operation is normally performed first. It gives the downloader
 the paths, file sizes, piece layout, and hashes needed to construct and verify
 later `download` operations.
+
+Version 2, defined in [section 23](#23-version-2-service-hash-tree-manifests),
+keeps these operations but replaces each file's list of piece hashes with one
+hash-tree root and returns a range proof with each download.
 
 Version 1 defines retrieval from a host that possesses the complete share and
 paid enumeration of shares that host chooses to advertise. It
@@ -1212,4 +1216,269 @@ exposes the required service definition and local verification check;
 treats manifests, paths, files, discovery claims, and error text as untrusted;
 leaves distributed discovery, retention, authorship, and textual links outside
 version 1 while limiting catalog publication to signed share claims.
+```
+
+---
+
+## 23. Version 2 service: hash-tree manifests
+
+Version 1 lists every piece hash in the manifest, so the manifest grows by 32
+bytes per piece and must be fetched whole, in one invocation, before any piece
+can be verified. Version 2 replaces each file's list of piece hashes with one
+32-byte root of a hash tree over those hashes and returns, with each download,
+the few tree hashes that prove the returned pieces against that root. The
+manifest then depends only on the number and names of files, so a share's size
+is limited only by the `uint32` piece count of each file (`2^32-1` pieces,
+64 TiB per file at the 16 KiB minimum piece size). Every piece is verified as
+it arrives, from any host, and an interrupted download resumes with only the
+missing pieces.
+
+Every rule of sections 2 to 22 applies to version 2 unless this section
+replaces it.
+
+### 23.1 Identification
+
+```text
+service:        cr2se.public-file-sharing
+serviceVersion: 2
+pricing model:  cr2se.public-file-sharing.v1
+```
+
+The pricing model, its fields and the price calculations of sections 9 and 11
+are unchanged. A version 2 offering hosts only version 2 manifests and a
+version 1 offering only version 1 manifests: an offering that does not host the
+requested share ID under its own version returns `shareUnavailable`. A host
+that serves both kinds advertises one offering of each version, with distinct
+offering IDs.
+
+Discovery share records are unchanged. A share ID commits to its manifest
+version byte, so a record needs no version field. A requester that holds only a
+share ID asks a candidate host's version 2 offering first and, on
+`shareUnavailable`, its version 1 offering; both rejections are uncharged.
+
+### 23.2 Piece trees
+
+A file's **piece tree** is the Merkle tree of
+[RFC 9162 section 2.1.1](https://www.rfc-editor.org/rfc/rfc9162#section-2.1.1)
+whose leaf inputs are the file's 32-byte piece hashes in piece-index order.
+For a list `D` of `n` piece hashes:
+
+```text
+MTH(D[0:0]) = SHA-256()                        (empty list)
+MTH(D[i:i+1]) = SHA-256(0x00 || D[i])          (one leaf)
+MTH(D[lo:hi]) = SHA-256(0x01 || MTH(D[lo:lo+k]) || MTH(D[lo+k:hi]))
+    where k is the largest power of two smaller than hi - lo
+```
+
+The **piece root** of a file is `MTH(D[0:n])`. The piece root of an empty file
+is therefore SHA-256 of the empty string, equal to its file hash. The leading
+`0x00` and `0x01` bytes separate leaves from interior nodes. Tree height is at
+most 32 because the piece count is a `uint32`.
+
+### 23.3 Version 2 manifest
+
+The version 2 manifest uses the helper encodings of section 6:
+
+```text
+ASCII("CR2SEPFS")                                      8 bytes
+|| u8(2)                                               1 byte
+|| u32be(pieceSize)                                    4 bytes
+|| u32be(fileCount)                                    4 bytes
+|| fileRecord[0] || ... || fileRecord[fileCount - 1]
+```
+
+Each version 2 file record is:
+
+```text
+u32be(componentCount)
+|| text(component[0]) || ... || text(component[componentCount - 1])
+|| u64be(fileSize)
+|| u32be(pieceCount)
+|| hash(pieceRoot)
+|| hash(fileHash)
+```
+
+Paths, components, ordering, piece sizes, piece counts, file hashes and the
+parser rules of sections 3 to 6 are unchanged. A version 2 parser must reject
+any version byte other than 2. It cannot check piece hashes against the
+manifest, so it checks only that `pieceCount` matches `fileSize` and
+`pieceSize` and that an empty file's piece root equals SHA-256 of the empty
+string. The share ID remains `SHA-256(manifest)` (section 7) and commits to every
+piece hash through the piece roots.
+
+The smallest version 2 manifest is 102 bytes: the 17-byte header and one empty
+file with a one-byte component, its piece root and its file hash. For version 2
+the minimum of `maximumManifestBytes` in sections 10 and 12 is 102 instead
+of 70.
+
+To construct a version 2 manifest, follow section 6 but record each file's
+piece root instead of its piece hashes. A constructor can compute the root while
+streaming the file, keeping at most one pending subtree hash per tree level.
+
+### 23.4 Range proofs
+
+A **range proof** for the consecutive pieces `[a, b)` of a file with `n` pieces,
+where `0 <= a < b <= n`, is the concatenation of the hashes produced by
+`proof(0, n)`:
+
+```text
+proof(lo, hi):
+    if b <= lo or hi <= a:        return [MTH(D[lo:hi])]
+    if a <= lo and hi <= b:       return []
+    k = largest power of two smaller than hi - lo
+    return proof(lo, lo + k) || proof(lo + k, hi)
+```
+
+These are the roots of the largest subtrees that contain no returned piece,
+from left to right. The number of hashes depends only on `n`, `a` and `b`, is
+zero when the range is the complete file, and never exceeds 64. A proof is
+encoded as raw 32-byte hashes with no count or separator.
+
+A downloader verifies a proof with the returned pieces' hashes
+`L = SHA-256(piece a) .. SHA-256(piece b-1)` by computing `root(0, n)`:
+
+```text
+root(lo, hi):
+    if b <= lo or hi <= a:        return the next unread proof hash, or fail
+    if a <= lo and hi <= b:       return MTH(L[lo-a : hi-a])
+    k = largest power of two smaller than hi - lo
+    left = root(lo, lo + k)
+    right = root(lo + k, hi)
+    return SHA-256(0x01 || left || right)
+```
+
+The proof passes only when its length is a multiple of 32, `root(0, n)` consumes
+every proof hash, and the result equals the file's piece root. A piece is
+marked valid only after its range's proof passes. A downloader may retain the
+piece hashes it has verified, which are then as trustworthy as the manifest, to
+re-check stored pieces later without another proof.
+
+### 23.5 Download operation
+
+The version 2 `download` input is the input of section 13. A successful
+version 2 output adds one field:
+
+```text
+proof: bytes (the range proof of section 23.4 for the returned pieces)
+```
+
+`D`, `maximumDownloadBytes` and the price count only piece data, never proof
+bytes. The proof is part of the complete output: a missing, short, long or
+invalid proof is a service failure before completion and is not charged. If a
+complete output arrives with a proof that does not verify, the downloader
+records a failed check.
+
+The manifest operation, catalog operation, hosting and availability rules are
+those of version 1, applied to version 2 manifests.
+
+### 23.6 Check and service definition
+
+The version 2 `download` check adds the returned `proof` to its input. It passes
+when metadata and length match the request and the proof verifies the returned
+pieces against the file's piece root; it fails when the complete output
+contradicts either; otherwise it is inconclusive. Manifest and catalog checks
+are unchanged, except that the manifest check parses version 2.
+
+The version 2 definition is the version 1 definition of section 16 with
+`"serviceVersion": 2`, the manifest description "Canonical version 2 manifest
+returned by a manifest operation." and these added fields:
+
+```json
+"proof": { "type": "bytes", "description": "Range proof: concatenated 32-byte piece-tree hashes proving the returned pieces against the file's piece root.", "optional": true }
+```
+
+in both the output fields and the check input fields. `proof` is required in a
+version 2 download output and check, and forbidden for manifest and catalog.
+
+### 23.7 Host guidance
+
+A host needs the hashes of large subtrees to build proofs. It should retain each
+file's piece tree, about 64 bytes per piece, or enough of its levels to answer
+a proof without reading the whole file. Retained tree hashes are local data:
+the host must verify them against the piece root before serving them, and must
+verify returned pieces against their piece hashes as in version 1.
+
+### 23.8 Test vectors
+
+Let `T` be the file of 81,820 bytes (five 16,384-byte pieces less 100 bytes)
+whose byte at offset `j` is `j mod 251`. With a piece size of 16,384 its five
+pieces have lengths 16,384, 16,384, 16,384, 16,384 and 16,284, and:
+
+```text
+fileHash  16bf510d4cc11fdcbc77c4f12b7a0b7cae8c8494ba57d61d898a1d7e63274575
+piece 0   4348e3b98e8a327b34ced39c1da9e67cdb4cd5e48e4d7960607a3ae403d35f0c
+piece 1   f7c9045c2a79a8a2a587efbf5b310652685b292e6fbb0b08c1df857500da2699
+piece 2   597f81859724f979aece03e95c048d6ee5c6d59351e6a4db048997db6f05c845
+piece 3   e20f1d51951c26d95412e711a195c74f1d4317ef260e98f2f86e74ed414c670f
+piece 4   6c44d8e1b0afb9e92bfe48b697e5ea06ca69c2058312f1a65ce07ca13f44aa42
+```
+
+Tree roots over the first `n` of those piece hashes:
+
+```text
+n = 0   e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+n = 1   daf1cd40fb80c1e242e5f1ad73650e35b489ca1bdf7ee4d3e69a6cc6509d38ec
+n = 2   7fbb2525afe7f239a81b3d116ff846052c82e22471ba8916943ffcfb70b46b07
+n = 3   09bc5025cfe6485a5de2f08ea42fac02bfc9a0b34db140a639b874bcb1911d80
+n = 5   f0ab92d76cc719e99e292faf8c01ba6b5a0a2f4d272c1443f30b481e1201ab53
+```
+
+Range proofs for `T` (`n = 5`), one hash per line:
+
+```text
+firstPiece 0, pieceCount 1 (3 hashes)
+  058f931b114fe433a44136b05a89515e46807a0b81b8f5074cbeddd8e1209545
+  7b5030397fb265b4efeed5b2e6566b7ae97f61d2fab45462956b4bc7b10b6ef0
+  f19666a7cb970b088c77743eaf352bc598a1dff6b140a23452d084da3343409d
+firstPiece 1, pieceCount 3 (2 hashes)
+  daf1cd40fb80c1e242e5f1ad73650e35b489ca1bdf7ee4d3e69a6cc6509d38ec
+  f19666a7cb970b088c77743eaf352bc598a1dff6b140a23452d084da3343409d
+firstPiece 2, pieceCount 2 (2 hashes)
+  7fbb2525afe7f239a81b3d116ff846052c82e22471ba8916943ffcfb70b46b07
+  f19666a7cb970b088c77743eaf352bc598a1dff6b140a23452d084da3343409d
+firstPiece 4, pieceCount 1 (1 hash)
+  de28949b339e4df6e10327d46fdb8977abd4096f2ed86f84201265b1a38e806d
+firstPiece 0, pieceCount 5 (empty proof)
+```
+
+The smallest version 2 manifest, one empty file at path `["a"]` with piece size
+16,384, is these 102 bytes:
+
+```text
+4352325345504653020000400000000001000000010000000161000000000000000000000000
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+```
+
+with share ID
+`2914caf318f3d621a5fffebd25c56a79065be1b81e9ceb803d8ee5b951c15bb8`.
+
+The version 2 manifest of `T` alone at path `["t"]` with piece size 16,384 is
+these 102 bytes:
+
+```text
+43523253455046530200004000000000010000000100000001740000000000013f9c00000005
+f0ab92d76cc719e99e292faf8c01ba6b5a0a2f4d272c1443f30b481e1201ab53
+16bf510d4cc11fdcbc77c4f12b7a0b7cae8c8494ba57d61d898a1d7e63274575
+```
+
+with share ID
+`7904b23c085bdc24545f0acfbebccd9034c3288d849c2e04651d029e51e474ee`.
+
+Line breaks are for display only. An implementation should reproduce every
+value above before exchanging version 2 manifests or proofs.
+
+### 23.9 Interoperability checklist additions
+
+A version 2 implementation satisfies the checklist of section 22 with
+`serviceVersion 2`, except that piece-hash checks go through piece roots, and
+additionally:
+
+```text
+computes piece roots with the RFC 9162 tree and its 0x00/0x01 prefixes;
+encodes version 2 file records with a piece root instead of piece hashes;
+returns the exact range proof with every download and charges only data bytes;
+verifies every returned range against its file's piece root before storing it;
+rejects proofs of the wrong length or with unconsumed hashes;
+serves only version 2 manifests through a version 2 offering.
 ```

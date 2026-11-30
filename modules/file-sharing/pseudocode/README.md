@@ -156,3 +156,78 @@ Download check validates the selected piece hashes. Catalog check validates
 canonical signed positive Discovery records, ordering, bounds, provider, time,
 and returned price. Complete contradictory evidence is `FAIL`; missing data or
 a local limit is `INCONCLUSIVE`. Checks are local and add no charge.
+
+## 6. Version 2 piece trees and range proofs
+
+Version 2 ([specification section 23](../README.md#23-version-2-service-hash-tree-manifests))
+uses `SERVICE_VERSION = 2` with the same pricing model. Its manifest records a
+piece root per file instead of piece hashes, and its download output carries a
+range proof.
+
+```text
+function largestPowerOfTwoBelow(m): // m >= 2
+    k = 1
+    while 2*k < m: k = 2*k
+    return k
+
+function treeHash(D, lo, hi):          // RFC 9162 Merkle Tree Hash
+    if hi == lo: return SHA256(empty)
+    if hi - lo == 1: return SHA256(0x00 || D[lo])
+    k = largestPowerOfTwoBelow(hi - lo)
+    return SHA256(0x01 || treeHash(D, lo, lo+k) || treeHash(D, lo+k, hi))
+
+function rangeProof(D, lo, hi, a, b):   // returned pieces [a, b)
+    if b <= lo or hi <= a: return [treeHash(D, lo, hi)]
+    if a <= lo and hi <= b: return []
+    k = largestPowerOfTwoBelow(hi - lo)
+    return rangeProof(D, lo, lo+k, a, b) || rangeProof(D, lo+k, hi, a, b)
+
+function verifyRange(pieceRoot, n, a, b, leaves, proofBytes):
+    require length(proofBytes) mod 32 == 0
+    hashes = split proofBytes into 32-byte values; next = 0
+    function root(lo, hi):
+        if b <= lo or hi <= a:
+            require next < length(hashes); next = next + 1
+            return hashes[next - 1]
+        if a <= lo and hi <= b: return treeHash(leaves, lo - a, hi - a)
+        k = largestPowerOfTwoBelow(hi - lo)
+        left = root(lo, lo + k); right = root(lo + k, hi)
+        return SHA256(0x01 || left || right)
+    computed = root(0, n)
+    require next == length(hashes) and computed == pieceRoot
+```
+
+Recursion depth is at most 33, and the proof never exceeds 64 hashes.
+
+```text
+function buildManifestV2(pieceSize, inputFiles):
+    as buildManifest, but for each file stream its pieces into an incremental
+    tree builder (one pending subtree hash per level) and record
+    pieceRoot = treeHash(pieceHashes, 0, pieceCount) instead of the hashes
+    encoded = encodeManifestV2Exactly(files, pieceSize)   // version byte 2
+    return {manifest: encoded, shareId: SHA256(encoded)}
+
+function parseAndValidateManifestV2(bytes, terms):
+    as parseAndValidateManifest with version byte 2 and file records of
+    (components, fileSize, pieceCount, pieceRoot, fileHash)
+    require pieceCount matches fileSize and pieceSize
+    require pieceCount > 0 or pieceRoot == SHA256(empty)
+
+function downloadOperationV2(requester, offering, input):
+    as downloadOperation, with the share located under a version 2 offering
+    proof = rangeProof(snapshot.verifiedPieceHashes(input.fileIndex), 0, n,
+                       input.firstPiece, input.firstPiece + input.pieceCount)
+    returnAndCommitExactly({...version 1 download output..., proof: proof})
+
+function verifyDownloadV2(manifest, output):
+    split output.data at manifest-defined piece boundaries
+    leaves = SHA256(each piece)
+    verifyRange(file.pieceRoot, file.pieceCount, output.firstPiece,
+                output.firstPiece + output.pieceCount, leaves, output.proof)
+    mark the pieces (and optionally their leaves) verified
+    if complete file assembled: require its length and SHA256 equal file record
+    return PASS; contradiction returns FAIL; unavailable data returns INCONCLUSIVE
+```
+
+A host serves `verifiedPieceHashes` and interior tree hashes from a retained
+tree it has checked against the piece root, never from unverified storage.

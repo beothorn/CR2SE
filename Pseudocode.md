@@ -45,7 +45,7 @@ acceptance specifications, not executable test code or new protocol rules.
   reservations, persistence, and local trust policy.
 - [Services](./modules/services/pseudocode/README.md) — definition and schema validation, invocation
   agreement, settlement, checks, and extension boundaries.
-- [Public File Sharing](./modules/file-sharing/pseudocode/README.md) — canonical manifests, share
+- [Public File Sharing](./modules/file-sharing/pseudocode/README.md) — canonical manifests (version 1 and hash-tree version 2), share
   identifiers, paid piece retrieval, catalogs, and content verification.
 - [Messaging](./modules/messaging/pseudocode/README.md) — signed placement, discovery, recipient
   recovery, status, renewal, removal, and optional payload encryption.

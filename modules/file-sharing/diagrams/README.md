@@ -20,6 +20,6 @@ sequenceDiagram
         Reader->>B: Independently paid piece request
         B-->>Reader: Piece bytes
     end
-    Reader->>Reader: Verify each piece, then complete file hash
+    Reader->>Reader: Verify each piece (version 2: range proof against the piece root), then complete file hash
     Reader->>Reader: Publish files safely beneath selected local directory
 ```

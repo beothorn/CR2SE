@@ -128,3 +128,47 @@ TEST FS-14 snapshots and module independence
   ASSERT Files works without paid Storage, Discovery indexer, Feeds or Pages
   ASSERT offering hints never authorize unsolicited catalog enumeration or downloads
 ```
+
+## Version 2 cases
+
+Use file `T` and the vectors of
+[specification section 23.8](../README.md#238-test-vectors), served through a
+version 2 offering with the same pricing and a `maximumManifestBytes` of at
+least 102.
+
+```text
+TEST FS-15 version 2 tree roots and manifests
+  ACT treeHash over the first n piece hashes of T FOR EACH n IN [0,1,2,3,5]
+  ASSERT each equals the pinned root
+  ACT build version 2 manifests for empty ["a"] and T at ["t"], pieceSize16384
+  ASSERT both are 102 bytes and equal the pinned bytes and share IDs
+  ACT parse pinned bytes; ASSERT version2, pieceCount and roots reproduced
+  FOR EACH [version byte1 in a version 2 parser, empty file root not SHA256(empty),
+            pieceCount inconsistent with fileSize, trailing byte, truncated root]:
+    ACT parse mutated bytes; ASSERT REJECT
+
+TEST FS-16 version 2 range proofs
+  FOR EACH (firstPiece,pieceCount) IN [(0,1),(1,3),(2,2),(4,1),(0,5)]:
+    ACT host proof for T; ASSERT equals pinned proof and hash count
+    ACT verify with the returned pieces; ASSERT pass
+  FOR EVERY consecutive range of trees of 1..17 leaves:
+    ASSERT verify(rangeProof) passes and proof has at most 2*ceil(log2 n) hashes
+  FOR EACH mutation IN [flipped proof bit, missing hash, extra hash, swapped hashes,
+                        length not a multiple of 32, proof of another range, wrong piece]:
+    ACT verify complete output; ASSERT fail and no piece marked verified
+
+TEST FS-17 version 2 download and multiple hosts
+  ACT download(T,fileIndex0,firstPiece0,pieceCount2) from host A
+  ASSERT data 32768 bytes; price from data bytes only; proof equals rangeProof(0,2)
+  ACT interrupt; ACT download(firstPiece2,pieceCount3) from host B with its own quote
+  ASSERT each range verified against the same piece root; file hash matches when assembled
+  ACT host response with missing or invalid proof
+  ASSERT no successful charged result; complete invalid output records a failed check
+
+TEST FS-18 version separation
+  ACT request a version 2 share through a version 1 offering and the reverse
+  ASSERT share_unavailable before acceptance, uncharged
+  ACT requester holding only a share ID
+  ASSERT asks the version 2 offering first and the version 1 offering after share_unavailable
+  ASSERT Discovery share records are unchanged and validate for both versions
+```
