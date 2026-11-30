@@ -52,6 +52,7 @@ ComputationTerms:
     minimumExecutionMilliseconds uint64 in 1 .. UINT64_MAX
     maximumExecutionMilliseconds uint64 in 1 .. UINT64_MAX
     maximumSourceBytes           uint64 in 1 .. UINT64_MAX
+    maximumResultBytes           uint64 in 1 .. UINT64_MAX
     runtimes                     nonempty list<RuntimePair>
     runtimeSet                   Set<RuntimePair>
 
@@ -213,6 +214,8 @@ function validateComputationOffering(offering):
         info, "maximumExecutionMilliseconds", minimum = 1)
     maximumSourceBytes = requireUint64Member(
         info, "maximumSourceBytes", minimum = 1)
+    maximumResultBytes = requireUint64Member(
+        info, "maximumResultBytes", minimum = 1)
 
     if minimumExecutionMilliseconds > maximumExecutionMilliseconds:
         raise ValidationError("minimum execution time exceeds maximum")
@@ -244,6 +247,7 @@ function validateComputationOffering(offering):
         minimumExecutionMilliseconds: minimumExecutionMilliseconds,
         maximumExecutionMilliseconds: maximumExecutionMilliseconds,
         maximumSourceBytes: maximumSourceBytes,
+        maximumResultBytes: maximumResultBytes,
         runtimes: runtimes,
         runtimeSet: runtimeSet
     }
@@ -572,9 +576,11 @@ function executeAcceptedInvocation(
         if event.text is not valid UTF-8:
             return failAcceptedInvocationWithoutCharge(
                 invocation, INVALID_RUNTIME_RESULT_ENCODING)
-        if byteLengthUtf8(event.text) > providerPolicy.maximumResultBytes:
-            return failAcceptedInvocationWithoutCharge(
-                invocation, RESULT_RESOURCE_LIMIT)
+        if byteLengthUtf8(event.text) > invocation.terms.maximumResultBytes:
+            // The work was done: an oversized result is billed, not free.
+            chosenOutcome = EXECUTION_ERROR
+            resultText = NONE
+            diagnostic = "result text exceeds maximumResultBytes"
         else:
             chosenOutcome = RESULT
             resultText = event.text
@@ -644,18 +650,18 @@ guarantee.
 
 ## 8. Result and diagnostic bounds
 
-Computation version 1 does not advertise a portable result-size or diagnostic-
-size guarantee. A provider therefore applies disclosed local resource policy
-without changing the computation's defined pricing behavior.
+The offering advertises `maximumResultBytes`; a provider must not advertise a
+bound it cannot return in a completion record. A longer result text ends as a
+billed `executionError` (section 7 above), never as an uncharged failure.
 
 ```text
-function acceptRuntimeResultTextIncrementally(chunks, providerPolicy):
+function acceptRuntimeResultTextIncrementally(chunks, terms):
     decoder = new strict incremental UTF-8 decoder
     result = bounded buffer
 
     for each chunk in chunks:
-        if adding chunk exceeds providerPolicy.maximumResultBytes:
-            raise ProviderInfrastructureFailure(RESULT_RESOURCE_LIMIT)
+        if adding chunk exceeds terms.maximumResultBytes:
+            return RESULT_TOO_LARGE   // becomes executionError, billed
         decoder.accept(chunk)
         append chunk to result
 
@@ -673,9 +679,9 @@ function optionalBoundedUntrustedDiagnostic(errorEvent, providerPolicy):
     )
 ```
 
-A result that the provider cannot return as a valid completion makes the
-operation an uncharged service failure. Diagnostics are optional, so they may
-be omitted or safely truncated without changing `executionError`.
+Invalid UTF-8 from the runtime is a provider infrastructure failure, uncharged.
+Diagnostics are optional, so they may be omitted or safely truncated without
+changing `executionError`.
 
 ---
 
@@ -699,6 +705,8 @@ function validateCompletionRecord(value, acceptedInvocation):
         if not hasResult or hasDiagnostic:
             raise InvalidCompletionRecord("invalid result fields")
         result = requireUtf8StringMember(object, "result", nonempty = false)
+        if byteLengthUtf8(result) > acceptedInvocation.terms.maximumResultBytes:
+            raise InvalidCompletionRecord("result exceeds maximumResultBytes")
         diagnostic = NONE
         outcome = RESULT
 
@@ -1061,7 +1069,10 @@ one-millisecond minimum billing for zero or sub-millisecond clock duration;
 upward rounding just above an exact millisecond;
 result observed strictly before, exactly at, and after the deadline;
 language error during parsing, evaluation, and result conversion;
-result conversion completing, throwing, and reaching the time limit;
+result conversion completing, throwing, and reaching the time limit, all
+    inside the timed interval;
+result text at maximumResultBytes and one byte over (billed executionError);
+a completion result longer than the accepted maximumResultBytes rejected;
 timeLimitReached always billing requested time and maximum price;
 executionError billing its elapsed time and calculated price;
 result completion with an empty result string;

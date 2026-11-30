@@ -11,8 +11,8 @@ Control to the requester. Every completion contains `outcome:string`,
 
 | Outcome | Additional fields / guarantee |
 |---|---|
-| `result` | Required UTF-8 `result`, including empty text; no diagnostic. Evaluation result is converted according to the selected runtime contract. |
-| `executionError` | Optional bounded UTF-8 `diagnostic`; no result. Language-level failure is a billable completion. |
+| `result` | Required UTF-8 `result` of at most `maximumResultBytes`, including empty text; no diagnostic. Evaluation result is converted according to the selected runtime contract. |
+| `executionError` | Optional bounded UTF-8 `diagnostic`; no result. Language-level failure, including one in conversion to result text, or a result text longer than `maximumResultBytes` is a billable completion. |
 | `timeLimitReached` | Neither result nor diagnostic. Billed duration equals requested maximum and price equals accepted maximum. |
 | Service failure | No completion or charge for invalid input, refused/unsupported runtime, inability to start or other explicit uncommitted protocol failure. A lost accepted attempt may instead be outcome unknown. |
 

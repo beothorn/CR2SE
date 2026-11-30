@@ -13,7 +13,7 @@ journaling. It requires no Storage, Messaging, Discovery or Node API runtime.
 
 | Input / source | Values and expectations |
 |---|---|
-| Evaluate / Services | `language:string`, `languageVersion:string`, `source:string`, `maxExecutionMilliseconds:uint64`. Select an exact advertised runtime pair; valid UTF-8 source within byte limit and duration within offering limits. No operation discriminator is added. |
+| Evaluate / Services | `language:string`, `languageVersion:string`, `source:string`, `maxExecutionMilliseconds:uint64`. Select an exact advertised runtime pair; valid UTF-8 source within byte limit and duration within offering limits; the offering also advertises `maximumResultBytes`. No operation discriminator is added. |
 | Accepted terms / Services | Exact `cr2se.computation.v1` pricing formula, issuer and maximum price, with maximum capacity reserved before execution. Use exact ceiling arithmetic, never floating-point pricing. |
 | Runtime configuration / authorized local administrator | Permitted pairs, host facilities, concurrency and execution boundary. Peer descriptions cannot install a runtime or grant host access. |
 | Runtime event / platform adapter | One correlated attempt, measured elapsed time, evaluation value/language error/time limit or host failure. Preserve the specification's evaluation/result-text convention; stdout is not an implicit substitute. |

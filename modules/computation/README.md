@@ -167,13 +167,19 @@ to the selected runtime. The provider stops the clock when the runtime first
 does one of the following:
 
 ```text
-produces an evaluation value;
-reports a language-level execution error;
+produces the result text: the evaluation value converted to text by the
+    language's standard string conversion (section 2);
+reports a language-level execution error, including an error raised by that
+    conversion;
 is stopped because the maximum execution time was reached.
 ```
 
-Parsing, compilation, runtime startup, and language initialization performed
-after the execution clock starts are included. Validation, price agreement,
+Parsing, compilation, runtime startup, language initialization, evaluation,
+and conversion of the evaluation value to result text performed after the
+execution clock starts are included. Conversion is part of the computation
+because in many languages it runs requester code (for example a JavaScript
+`toString` method), so a conversion that throws is `executionError` and a
+conversion that does not finish before the limit is `timeLimitReached`. Validation, price agreement,
 queueing before the clock starts, and transmission of the completion record
 after the clock stops are excluded.
 
@@ -194,9 +200,9 @@ after the limit because stopping is delayed cannot increase the billed
 milliseconds or the price.
 
 If the runtime and time-limit mechanism become observable together, the time
-limit wins unless the provider observed the evaluation value strictly before
-the limit. A value observed at or after the limit is discarded and the outcome
-is `timeLimitReached`.
+limit wins unless the provider observed the result text or the language-level
+error strictly before the limit. A result or error observed at or after the
+limit is discarded and the outcome is `timeLimitReached`.
 
 Time measurement cannot be verified exactly by a remote requester. A provider
 may lie about it, and different conforming machines may take different amounts
@@ -220,9 +226,16 @@ timeLimitReached
     produced. The completion record contains no result text.
 
 executionError
-    The runtime reported a language-level error before the time limit. The
+    The runtime reported a language-level error before the time limit, or the
+    result text was longer than the offering's maximumResultBytes. The
     completion record contains no result text and may contain diagnostic text.
 ```
+
+A result text longer than `maximumResultBytes` (section 6) is an
+`executionError` billed for the time until that text was produced: the
+provider performed the requested work, so an oversized result is not a free
+service failure. A requester that needs larger results selects an offering
+with a larger bound or produces a smaller result.
 
 All three are successful completions of the Computation service protocol and
 are billable. `timeLimitReached` and `executionError` do not claim that the
@@ -302,6 +315,11 @@ maximumSourceBytes
     Largest UTF-8 encoding of source accepted by the offering, measured in
     bytes. Range: 1 .. 2^64-1.
 
+maximumResultBytes
+    Largest UTF-8 encoding of result text returned by the offering, measured
+    in bytes. A longer result ends as executionError (section 4).
+    Range: 1 .. 2^64-1.
+
 runtimes
     Non-empty array of runtime-pair objects supported by the offering.
 ```
@@ -336,6 +354,7 @@ A complete version 1 provided or wanted offering has this form:
     "minimumExecutionMilliseconds": 1,
     "maximumExecutionMilliseconds": 60000,
     "maximumSourceBytes": 1000000,
+    "maximumResultBytes": 1000000,
     "runtimes": [
       {
         "language": "javascript",
@@ -437,8 +456,7 @@ the completion record. Both peers recalculate the final price from the returned
 billed duration and the accepted offering. A record whose price does not match
 the formula or exceeds `maximumPrice` is invalid.
 
-The provider may not bill queueing, result conversion, result transmission,
-sandbox cleanup, delayed termination beyond the requested limit, or other work
+The provider may not bill queueing, result transmission, sandbox cleanup, delayed termination beyond the requested limit, or other work
 outside the execution interval defined in section 3.
 
 The measured duration originates at the provider and is therefore not proof of
@@ -527,8 +545,9 @@ diagnostic:         string, optional and only for executionError
 
 `outcome` is exactly `result`, `timeLimitReached`, or `executionError`.
 
-For `result`, `result` is required and `diagnostic` is forbidden. An empty
-result string is a valid computation result.
+For `result`, `result` is required and `diagnostic` is forbidden. Its UTF-8
+encoding is at most the offering's `maximumResultBytes`. An empty result string
+is a valid computation result.
 
 For `timeLimitReached`, both `result` and `diagnostic` are forbidden, and:
 
@@ -887,6 +906,8 @@ uses service cr2se.computation at serviceVersion 1;
 uses pricing model cr2se.computation.v1;
 advertises exact supported runtime pairs and matches them byte for byte;
 accepts source as UTF-8 and enforces maximumSourceBytes;
+advertises maximumResultBytes and ends a longer result as billed executionError;
+includes conversion of the evaluation value to result text in the timed interval;
 measures the defined execution interval with a monotonic clock;
 rounds measured time upward to whole milliseconds;
 never bills more than maxExecutionMilliseconds;

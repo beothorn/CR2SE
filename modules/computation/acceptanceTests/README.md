@@ -36,8 +36,12 @@ TEST CO-03 result completion and evaluation semantics
   ASSERT output result remains language evaluation string, not stdout
 
 TEST CO-04 measured interval
-  queue100ms before start; execute0.1ms; convert/transmit/cleanup500ms afterward
+  queue100ms before start; execute and convert0.1ms; transmit/cleanup500ms afterward
   ACT complete; ASSERT billedMilliseconds=1; price=1
+  ACT evaluation value at0.1ms whose conversion to text takes1200ms
+  ASSERT outcome="result"; billedMilliseconds=1201 (conversion is inside the interval)
+  ACT conversion throws at1201ms; ASSERT outcome="executionError"; price=2
+  ACT conversion never finishes; ASSERT outcome="timeLimitReached"; price=60
   ACT coarse monotonic clock reports0ms; ASSERT billedMilliseconds=1
   ACT runtime startup/parsing after clock starts takes1200.1ms
   ASSERT included in measured duration
@@ -67,6 +71,14 @@ TEST CO-07 completion shape and price validation
     ACT requester validates mutated completion
     ASSERT invalid result; no recognition as conforming successful settlement
   ACT result empty string from runtime defining that value; ASSERT valid
+
+TEST CO-07A result size bound
+  fixture maximumResultBytes=16
+  ACT result text of16 bytes; ASSERT outcome="result"
+  ACT result text of17 bytes produced at1201ms
+  ASSERT outcome="executionError"; result absent; billedMilliseconds=1201; price=2
+  ACT requester validates a result completion longer than16 bytes; ASSERT invalid
+  ACT offering without maximumResultBytes; ASSERT rejected
 
 TEST CO-08 execution boundary and startup failure
   fixture authorized host facilities and concurrency limits
